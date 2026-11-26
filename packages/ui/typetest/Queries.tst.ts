@@ -229,6 +229,57 @@ describe("Component queries", () => {
     })
   })
 
+  it("a refetchInterval takes a Duration, or a function of the Model, props and every query", () => {
+    const Polled = Component.define({
+      name: "Polled",
+      props: Schema.Struct({ id: Schema.String }),
+      model: Schema.Struct({ polling: Schema.Boolean }),
+      message: Message,
+      queries: {
+        user: {
+          query: GetUser,
+          args: ({ props }) => ({ id: props.id }),
+          refetchInterval: ({ model, props, queries }) => {
+            expect(model).type.toBe<{ readonly polling: boolean }>()
+            expect(props).type.toBe<{ readonly id: string }>()
+            expect(queries.user).type.toBe<
+              AsyncResult.AsyncResult<typeof User.Type, string>
+            >()
+            expect(queries.team).type.toBe<
+              AsyncResult.AsyncResult<typeof Team.Type, never>
+            >()
+            return model.polling ? "5 seconds" : undefined
+          }
+        },
+        team: {
+          query: GetTeam,
+          args: () => ({ id: "t" }),
+          refetchInterval: "1 minute"
+        }
+      }
+    }).make({
+      init: () => ({ polling: false }),
+      update: ($) => $.model,
+      view: () => null as never
+    })
+    expect(Story.start(Polled, { id: "1" }).model).type.toBe<
+      { readonly polling: boolean }
+    >()
+    Component.define({
+      name: "Wrong",
+      model: Schema.Struct({}),
+      message: Message,
+      queries: {
+        user: {
+          query: GetUser,
+          args: () => ({ id: "1" }),
+          // @ts-expect-error Type 'boolean' is not assignable
+          refetchInterval: () => true
+        }
+      }
+    })
+  })
+
   it("type args and onChange by the query", () => {
     Component.define({
       name: "Typed",

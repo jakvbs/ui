@@ -294,7 +294,12 @@ const watch = (
   for (const [key, marker] of markers) {
     const existing = watches.get(key)
     if (existing !== undefined) {
+      const interval = existing.marker.interval
       existing.marker = marker
+      // Same args, so the same watch: only the instance's own interval may have changed.
+      if (marker.interval !== interval) {
+        existing.handle?.setInterval(marker.interval)
+      }
       continue
     }
     const def = loaded().defOf(marker.entry.query)
@@ -376,7 +381,8 @@ const watch = (
             follow(inst.tree)(() => failWith(inst, cause, logKey))
           }
         },
-        { patched: true }
+        // The latest marker's: the interval may have changed while the watch waited.
+        { patched: true, interval: running.marker.interval }
       )
       running.handle = handle
       const fold = () => {
