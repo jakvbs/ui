@@ -90,6 +90,13 @@ describe("Story", () => {
     )
   })
 
+  it("expect.toContainText takes a substring", () => {
+    expect(sceneExpect.toContainText("saved")).type.toBe<
+      Scene.Steps<typeof Counter>
+    >()
+    expect(sceneExpect.toContainText).type.not.toBeCallableWith(/saved/)
+  })
+
   it("a scene's child steps take the component, then a key only when the child has one", () => {
     const scene = Scene.start(Counter, { initial: 0 })
     const toggled = { _tag: "Toggled", done: true } as const

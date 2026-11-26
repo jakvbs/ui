@@ -65,6 +65,9 @@ export const single = (
     ? check(nodes[0]!, root)
     : `${nodes.length} elements match`
 
+const collapsedText = (node: Locator.Node): string =>
+  Locator.textOf(node).replace(/\s+/g, " ").trim()
+
 const matches = (value: string, expected: string | RegExp): boolean =>
   typeof expected === "string"
     ? value === expected
@@ -131,8 +134,15 @@ export const matchers = {
     nodes.length === count ? undefined : `${nodes.length} elements match`,
   toHaveText: (expected: string | RegExp): Matcher =>
     single((node) => {
-      const text = Locator.textOf(node).replace(/\s+/g, " ").trim()
+      const text = collapsedText(node)
       return matches(text, expected)
+        ? undefined
+        : `its text is ${JSON.stringify(text)}`
+    }),
+  toContainText: (expected: string): Matcher =>
+    single((node) => {
+      const text = collapsedText(node)
+      return text.includes(expected)
         ? undefined
         : `its text is ${JSON.stringify(text)}`
     }),

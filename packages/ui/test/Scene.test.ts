@@ -99,6 +99,16 @@ describe("Scene", () => {
       .expect(Locator.text("missing")).toBeAbsent()
       .expect(Locator.tag("button")).toHaveCount(2)
       .expect(save).toHaveText(/^save$/)
+      .expect(save).toContainText("sav")
+      .expect(Locator.text("save again")).toContainText("e a")
+    assert.throws(
+      () => scene.expect(save).toContainText("saving"),
+      /^Scene\.expect\(.+\)\.toContainText\("saving"\): its text is "save"; elements:/
+    )
+    assert.throws(
+      () => scene.expect(Locator.tag("button")).toContainText("save"),
+      /toContainText\("save"\): 2 elements match/
+    )
     assert.throws(
       () => scene.expect(Locator.text("missing")).toExist(),
       /^Scene\.expect\(text "missing"\)\.toExist\(\): nothing matches; elements:\n {2}<div>savesave again\n {2}<input aria-label="Text">/
