@@ -874,6 +874,27 @@ describe("Story", () => {
         )
       }))
 
+    it.effect("resolve stores none of the run's writes: the results change only by load steps", () =>
+      Effect.gen(function*() {
+        const ann = { id: "1", name: "Ann", email: "", likes: 0 }
+        const zed = { ...ann, name: "Zed" }
+        const save = (story: Story.Steps<typeof users.RenameForm>) =>
+          story.loaded("user", ann)
+            .send(users.RenameFormMessage.Edit({ name: "Zed" }))
+            .send(users.RenameFormMessage.Save())
+        // RenameUser writes GetUser, but the story holds no cache.
+        const unwritten = yield* Story.make(users.RenameForm, { id: "1" })
+        save(unwritten).resolve(users.RenameUser, zed)
+        const before = unwritten.queries.user
+        assert.isTrue(AsyncResult.isSuccess(before) && before.value === ann)
+        // As the runtime stores the write before the message: a patched load, since the run's own patch is live.
+        const written = yield* Story.make(users.RenameForm, { id: "1" })
+        save(written).loaded("user", zed, { patched: true })
+          .resolve(users.RenameUser, zed)
+        const after = written.queries.user
+        assert.isTrue(AsyncResult.isSuccess(after) && after.value === zed)
+      }))
+
     it("loaded and loadFailed name the Story step in their errors", () => {
       assert.throws(
         () =>
