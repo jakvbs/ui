@@ -3645,6 +3645,12 @@ export interface DefineOptions<
           readonly restore?: false | undefined
           /** `true` opens changed args as `Initial`, not the last Success. */
           readonly dropPrevious?: DropPrevious<M[K & keyof M]> | undefined
+          readonly refetchInterval?:
+            | Duration.Input
+            | ((
+              $: Current<Model, Props, QueryResults<NoInfer<L>>>
+            ) => Duration.Input | undefined)
+            | undefined
           readonly onChange?:
             | OnChange<S[K], M[K & keyof M], NoInfer<Msg>>
             | undefined
@@ -3976,6 +3982,18 @@ export interface Define<V extends View.Elements> {
  * the result is `Initial`, waiting. A disabled query is `Initial`, not
  * waiting. Set `dropPrevious: true` on the entry to show `Initial` instead
  * when old results would mislead.
+ *
+ * An entry's `refetchInterval` polls the query while the instance watches
+ * it, beside the query's own `refetchInterval`: the cache entry polls at the
+ * shortest interval any of its watchers asks for. It's a `Duration.Input`,
+ * or a function of the Model, the props and every query's result, this
+ * one's included, that returns one, or `undefined` for none. The function
+ * runs again whenever the instance's state changes, so polling turns on and
+ * off without changing the args: the cache entry stays, and turning it off
+ * fetches nothing. Turning it on counts from the entry's last settle, so an
+ * entry older than the interval refetches at once. A bare number under 1000
+ * is rejected, as for a query's own: write `"500 millis"`. The server
+ * render, a Story and a Scene don't poll.
  *
  * An entry's `onChange` returns a message for `update`, or `undefined` to
  * skip dispatch without calling `update` or logging an `Update`. The callback
