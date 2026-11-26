@@ -20,6 +20,18 @@ import * as url from "./url.ts"
 /** @internal */
 export const SVG = "http://www.w3.org/2000/svg"
 
+/**
+ * Whether an element placed in `parent` belongs to SVG: `parent` is an SVG
+ * element other than `foreignObject`, whose children are HTML again. So a
+ * `title`, an `a` or a `style` inside an `svg` is SVG's, and outside it HTML's.
+ *
+ * @internal
+ */
+export const inSvg = (parent: unknown): boolean =>
+  parent != null &&
+  (parent as globalThis.Element).namespaceURI === SVG &&
+  (parent as globalThis.Element).localName !== "foreignObject"
+
 /** @internal */
 export const attributeOf = (
   element: globalThis.Element,
@@ -768,8 +780,10 @@ export const makeHost = (
   }
 
   return {
-    createElement(tag) {
-      if (svgTagSet.has(tag)) return document.createElementNS(SVG, tag)
+    createElement(tag, parent) {
+      if (svgTagSet.has(tag) || inSvg(parent)) {
+        return document.createElementNS(SVG, tag)
+      }
       const element = document.createElement(tag)
       if (tag.length === 4 && tag.toLowerCase() === "form") form(element)
       return element

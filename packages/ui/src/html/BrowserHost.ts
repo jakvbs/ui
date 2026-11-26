@@ -215,7 +215,7 @@ const build = (
   const host: Renderer.Host<globalThis.Node> & {
     readonly dispose: () => void
   } = {
-    createElement: (tag) => direct().createElement(tag),
+    createElement: (tag, parent) => direct().createElement(tag, parent),
     createText: (text) => document.createTextNode(text),
     createContainer: () => document.createDocumentFragment(),
     setText: (node, text) => direct().setText(node, text),

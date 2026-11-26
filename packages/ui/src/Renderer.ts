@@ -200,7 +200,12 @@ export interface HostEvents<Node> {
  * @since 0.1.0
  */
 export interface Host<Node> {
-  createElement(tag: string): Node
+  /**
+   * Makes an element. `parent` is the node it will be placed in, when the
+   * renderer knows it, so a host can pick a namespace from it, such as SVG's
+   * for a `title` inside an `svg`.
+   */
+  createElement(tag: string, parent?: Node | undefined): Node
   createText(text: string): Node
   setText(node: Node, text: string): void
   /**

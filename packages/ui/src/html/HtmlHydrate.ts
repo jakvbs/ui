@@ -394,12 +394,12 @@ const between = (
 
   const host: Kernel.Host<Node> = {
     ...base,
-    createElement(tag) {
+    createElement(tag, into) {
       const node = take(tag)
       if (node === null) {
         const element = tag === "form"
           ? container.ownerDocument!.createElement(tag)
-          : base.createElement(tag)
+          : base.createElement(tag, into)
         fresh.add(element)
         ours.add(element)
         made = true
