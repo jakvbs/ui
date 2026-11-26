@@ -32,9 +32,11 @@ export interface Host<N = any> {
       component: Runnable
     ) => boolean)
     | undefined
+  /** `parent` is the node the element will be placed in, when the kernel knows it. */
   readonly createElement: (
     tag: string,
-    props: Readonly<Record<string, unknown>>
+    props: Readonly<Record<string, unknown>>,
+    parent: N | undefined
   ) => N
   readonly createText: (text: string) => N
   readonly setText: (node: N, text: string) => void
@@ -413,6 +415,22 @@ interface Placed {
 }
 
 let slot: string | undefined
+/**
+ * The host node what `create` builds now will be placed in, or `undefined`
+ * when it isn't known. A host reads it to pick a namespace, such as SVG's
+ * for a `title` inside an `svg`.
+ */
+let into: unknown
+/** Runs `f` with `parent` as the node what it creates will be placed in. */
+const placingIn = <A>(parent: unknown, f: () => A): A => {
+  const outer = into
+  into = parent
+  try {
+    return f()
+  } finally {
+    into = outer
+  }
+}
 let busy = 0
 let receiving: Instance | undefined
 let shown = 0
@@ -565,7 +583,7 @@ export const fail = (
     const host = tree.host
     const first = nodeOf(old)
     const parentNode = host.parentOf(first)
-    const fallback = stand(inst, cause)
+    const fallback = placingIn(parentNode, () => stand(inst, cause))
     if (parentNode != null) {
       place(host, parentNode, fallback, first)
       unplace(host, parentNode, old)
@@ -1268,7 +1286,7 @@ export const settle = (
     rec.kids = undefined
     owner.live--
     try {
-      mountChild(owner, rec)
+      placingIn(parentNode, () => mountChild(owner, rec))
     } catch (error) {
       rec.kids = [old]
       owner.live++
@@ -1381,15 +1399,21 @@ export const create = (inst: Instance, view: View.Node<any, any>): Rec => {
       return new Rec(view, host.createText(view.text), undefined, inst)
     case "Element": {
       if (view.owned?.length) view = owned(inst, view, view.owned)
-      const node = host.createElement(view.tag, view.props)
+      const node = host.createElement(view.tag, view.props, into)
       if (view.attrs !== View.noFields) setAttrs(host, node, view.attrs)
       const views = view.children
       let kids: Array<Rec> | undefined
       if (dev && views.length > 1) checkKeys(inst.path, views)
       if (views.length > 0) {
         kids = new Array(views.length)
-        for (let index = 0; index < views.length; index++) {
-          place(host, node, kids[index] = create(inst, views[index]!), null)
+        const outer = into
+        into = node
+        try {
+          for (let index = 0; index < views.length; index++) {
+            place(host, node, kids[index] = create(inst, views[index]!), null)
+          }
+        } finally {
+          into = outer
         }
       }
       if (view.props !== View.noFields) setProps(host, node, view.props)
@@ -1565,7 +1589,7 @@ export const replace = (
   const host = inst.tree.host
   const at = nodeOf(old)
   const parent = host.parentOf(at)
-  const next = create(inst, view)
+  const next = placingIn(parent, () => create(inst, view))
   place(host, parent, next, at)
   remove(inst, parent, old)
   return next
@@ -1678,8 +1702,14 @@ const patchElement = (
   if (olds === undefined) {
     if (views.length > 0) {
       const kids: Array<Rec> = new Array(views.length)
-      for (let index = 0; index < views.length; index++) {
-        place(host, node, kids[index] = create(inst, views[index]!), null)
+      const outer = into
+      into = node
+      try {
+        for (let index = 0; index < views.length; index++) {
+          place(host, node, kids[index] = create(inst, views[index]!), null)
+        }
+      } finally {
+        into = outer
       }
       rec.kids = kids
     }
@@ -1739,6 +1769,23 @@ const keyOf = (view: View.Node<any, any>): unknown =>
     : undefined
 
 const patchList = (
+  inst: Instance,
+  parent: unknown,
+  olds: Array<Rec>,
+  views: ReadonlyArray<View.Node<any, any>>,
+  after: unknown,
+  whole?: boolean
+): Array<Rec> => {
+  const outer = into
+  into = parent
+  try {
+    return patchListIn(inst, parent, olds, views, after, whole)
+  } finally {
+    into = outer
+  }
+}
+
+const patchListIn = (
   inst: Instance,
   parent: unknown,
   olds: Array<Rec>,
@@ -1941,9 +1988,11 @@ export const mount = (
     env
   )
   instance.named = options.path
-  if (start(instance) === undefined) {
-    instance.rendered = stand(instance, instance.failure!)
-  }
+  placingIn(container, () => {
+    if (start(instance) === undefined) {
+      instance.rendered = stand(instance, instance.failure!)
+    }
+  })
   place(host, container, instance.rendered!, null)
   flush(tree, from)
   if (options.unwired !== true) leave(tree)

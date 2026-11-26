@@ -285,6 +285,98 @@ describe("HtmlServer", { concurrent: false }, () => {
       }
     }).pipe(Effect.scoped))
 
+  it.effect("puts title, a and style in SVG's namespace inside an svg, and HTML's outside it and in foreignObject", () =>
+    Effect.gen(function*() {
+      const Label = Html.component({
+        name: "Label",
+        model: Schema.Null,
+        message: Schema.Never
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) => h.el("title", "label")
+      })
+      const Chart = Html.component({
+        name: "Chart",
+        model: Schema.Boolean,
+        message: Schema.Boolean
+      }).make({
+        init: () => false,
+        update: (_, message) => message,
+        view: (h, more) =>
+          h.div(
+            h.el(
+              "svg",
+              h.el("g", h.el("title", "tip"), h.el("circle")),
+              h.el("a", h.el("text", "link")).attr("href", "/chart"),
+              Label(h, { key: "label" }),
+              // Added on the client only: happy-dom's parser reads an SVG style as raw text and keeps
+              // foreignObject's children in SVG, unlike a browser's.
+              more && h.el("g", h.el("title", "more"), h.el("a")),
+              more && h.el("style", "circle { fill: red }"),
+              more && Label(h, { key: "more" }),
+              more && h.el(
+                "foreignObject",
+                h.el("title", "html"),
+                h.el("div", h.el("a", "html link"))
+              )
+            ),
+            h.el("title", "outside"),
+            h.a("outside link")
+          )
+      })
+      const names = (app: globalThis.Element) =>
+        Array.from(
+          app.querySelectorAll("*"),
+          (element) =>
+            element.localName +
+            (element.namespaceURI === "http://www.w3.org/2000/svg"
+              ? ":svg"
+              : element.namespaceURI === "http://www.w3.org/1999/xhtml"
+              ? ":html"
+              : ":" + element.namespaceURI)
+        )
+      const first = [
+        "div:html",
+        "svg:svg",
+        "g:svg",
+        "title:svg",
+        "circle:svg",
+        "a:svg",
+        "text:svg",
+        "title:svg",
+        "title:html",
+        "a:html"
+      ]
+      const rendered = yield* HtmlServer.renderToHtml(Chart, {})
+      for (const hydrate of [false, true]) {
+        const app = yield* container(hydrate ? rendered.html : "")
+        const root = yield* (hydrate
+          ? HtmlHydrate.hydrateEffect(Chart, {}, app, rendered.state)
+          : BrowserHost.mountEffect(Chart, {}, app))
+        expect(names(app)).toEqual(first)
+        // Added by a patch, beside what is already there, and a child's root.
+        root.send(true)
+        yield* tick
+        expect(names(app)).toEqual([
+          ...first.slice(0, 8),
+          "g:svg",
+          "title:svg",
+          "a:svg",
+          "style:svg",
+          "title:svg",
+          "foreignObject:svg",
+          "title:html",
+          "div:html",
+          "a:html",
+          ...first.slice(8)
+        ])
+        expect(app.querySelector("svg > a")!.getAttribute("href")).toBe(
+          "/chart"
+        )
+      }
+    }).pipe(Effect.scoped))
+
   it.effect("drops javascript: and vbscript: URLs on the server, fresh client and hydrated client", () =>
     Effect.gen(function*() {
       const Page = Html.component({
