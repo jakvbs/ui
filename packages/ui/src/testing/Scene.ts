@@ -161,6 +161,11 @@ export interface Expect<S> {
    */
   toHaveText(text: string | RegExp): S
   /**
+   * Asserts that exactly one element matches and that its text, with
+   * whitespace collapsed and trimmed, contains `text`.
+   */
+  toContainText(text: string): S
+  /**
    * Asserts that exactly one element matches. Omit `value` to check attribute
    * presence, pass a string or `RegExp` to check its value, or `false` for absence.
    */

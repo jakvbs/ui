@@ -115,6 +115,7 @@ it.layer(TestHost.layer(), { buildPerTest: true })("Play", (it) => {
       yield* play.expect(saves).toHaveText("saves: 0")
       yield* TestClock.adjust("1 second")
       yield* play.expect(saves).toHaveText("saves: 1")
+      yield* play.expect(saves).toContainText("1")
       assert.strictEqual(play.root.model(), 1)
     }))
 
@@ -152,6 +153,10 @@ it.layer(TestHost.layer(), { buildPerTest: true })("Play", (it) => {
           yield* Effect.exit(play.expect(saves).toHaveText("saves: 9"))
         ),
         /Play\.expect\(<p>\)\.toHaveText\("saves: 9"\): its text is "saves: 0"; elements:\n  <div>/
+      )
+      assert.match(
+        failureOf(yield* Effect.exit(play.expect(saves).toContainText("9"))),
+        /Play\.expect\(<p>\)\.toContainText\("9"\): its text is "saves: 0"; elements:\n  <div>/
       )
     }))
 
