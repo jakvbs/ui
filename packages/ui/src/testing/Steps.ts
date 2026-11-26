@@ -411,6 +411,14 @@ export interface Steps<C extends AnyComponent> extends Pipeable {
    * `loadFailed` step on the last of them writes the query's result, then
    * sends this one. `waitExpired` ends the wait by budget. Under `mode: "queue"`
    * a message also waits for the earlier ones of its group.
+   *
+   * A story holds no query cache, so the run's `writes` store nothing, as its
+   * `invalidates` refetch nothing and its `optimistic` patches change no
+   * result: the query results change only by the load steps, such as
+   * `loaded`. `writes` only narrow what an `afterRefetch` run awaits. The
+   * runtime stores a write before it sends the message, so where `update`
+   * reads the written value, load it before `resolve`, with
+   * `{ patched: true }` while the run's own patch is live on it.
    */
   resolve<D extends Target>(target: D, result: Command.Result<D>): this
   /**
