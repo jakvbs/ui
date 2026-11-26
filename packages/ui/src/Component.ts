@@ -1422,7 +1422,8 @@ export type HeadlessTypeId = typeof HeadlessTypeId
  * **Details**
  *
  * It keeps its own Model, `update`, Commands and Scope. It isn't a
- * `Mountable`, so it can't be a root, a page or a feature.
+ * `Mountable`, so it can't be a root, a page or a feature. `Model` and
+ * `Msg` are its Model and message types, which type a `Story` of it.
  *
  * The `view` closure given to the call is the consumer's code. A child
  * declared in it, its `onEmit` and `onFailure` messages, and a fallback in
@@ -1476,7 +1477,9 @@ export interface Headless<
   in out Rcv = never,
   in Sh = never,
   in SV = never,
-  in Rp = never
+  in Rp = never,
+  out Model = unknown,
+  out Msg = unknown
 > extends Pipeable.Pipeable {
   /**
    * Declares a child of this component in a parent's view, from the parent's
@@ -1515,6 +1518,8 @@ export interface Headless<
     readonly _Sh: Types.Contravariant<Sh>
     readonly _SV: Types.Contravariant<SV>
     readonly _Rp: Types.Contravariant<Rp>
+    readonly _Model: Types.Covariant<Model>
+    readonly _Msg: Types.Covariant<Msg>
   }
   /** What `define` returned. `provide` keeps it, so `definition.name` is the name the component was defined with. */
   readonly definition: Definition.Any
@@ -1934,24 +1939,30 @@ type SlotRequirements<SC> = SC extends unknown ? View.Requirements<SC[keyof SC]>
 export type Any = Mountable<any, any, any>
 
 /**
- * The props of a component.
+ * The props of a component or a headless component.
  *
  * @stability experimental
  * @category utility types
  * @since 0.1.0
  */
 export type Props<C> = C extends
-  Mountable.Members<infer P, infer _Events, infer _R> ? P : never
+  Mountable.Members<infer P, infer _Events, infer _R> ? P
+  : C extends Headless<infer P, infer _E, infer _Parts, infer _R, infer _Rcv>
+    ? P
+  : never
 
 /**
- * The events of a component.
+ * The events of a component or a headless component.
  *
  * @stability experimental
  * @category utility types
  * @since 0.1.0
  */
 export type Events<C> = C extends
-  Mountable.Members<infer _Props, infer E, infer _R> ? E : never
+  Mountable.Members<infer _Props, infer E, infer _R> ? E
+  : C extends Headless<infer _P, infer E, infer _Parts, infer _R, infer _Rcv>
+    ? E
+  : never
 
 /**
  * The requirements of a component: the Commands and feature services it uses.
@@ -1964,7 +1975,7 @@ export type Requirements<C> = C extends
   Mountable.Members<infer _Props, infer _Events, infer R> ? R : never
 
 /**
- * The Model of a component.
+ * The Model of a component or a headless component.
  *
  * @stability experimental
  * @category utility types
@@ -1980,10 +1991,21 @@ export type Model<C> = C extends Members<
   infer _V,
   infer _L
 > ? M
+  : C extends Headless<
+    infer _P,
+    infer _E,
+    infer _Parts,
+    infer _R,
+    infer _Rcv,
+    infer _Sh,
+    infer _SV,
+    infer _Rp,
+    infer M
+  > ? M
   : never
 
 /**
- * The message type of a component.
+ * The message type of a component or a headless component.
  *
  * @stability experimental
  * @category utility types
@@ -1999,6 +2021,18 @@ export type Message<C> = C extends Members<
   infer _V,
   infer _L
 > ? Msg
+  : C extends Headless<
+    infer _P,
+    infer _E,
+    infer _Parts,
+    infer _R,
+    infer _Rcv,
+    infer _Sh,
+    infer _SV,
+    infer _Rp,
+    infer _M,
+    infer Msg
+  > ? Msg
   : never
 
 /**
@@ -2300,7 +2334,9 @@ const HeadlessProto = Object.assign(Object.create(Function.prototype), {
     _Rcv: (_: never) => _,
     _Sh: (_: never) => _,
     _SV: (_: never) => _,
-    _Rp: (_: never) => _
+    _Rp: (_: never) => _,
+    _Model: (_: never) => _,
+    _Msg: (_: never) => _
   },
   pipe: Proto.pipe,
   "~sync": Proto["~sync"],
@@ -2721,7 +2757,9 @@ export interface Definition<
     Rcv,
     ([SV] extends [never] ? never : Shared<Name>) | Composed.Shares<Parts>,
     SV,
-    Rp
+    Rp,
+    Model,
+    Msg
   >
   /**
    * Finishes a headless owner with no parts of its own. The caller's `view`
@@ -2772,7 +2810,9 @@ export interface Definition<
     Rcv,
     Shared<Name>,
     SV,
-    Rp
+    Rp,
+    Model,
+    Msg
   >
   /** Finishes the component. */
   make<

@@ -152,10 +152,12 @@ export interface Story<
 }
 
 // A component with no messages has `Msg = never`, and its `update` can't take `any`, so it needs its own member.
+// A headless component, such as an owner of shared state with no view, is a story's too: a story drives `update`.
 // The same union as `Steps.ts`'s, so `Story.Steps.Any` extends `Steps.Steps.Any`.
 type AnyComponent =
   | Component.Members<any, any, any, any, any, any, any, any>
   | Component.Members<any, any, any, never, any, any, any, any>
+  | Component.Headless.Any
 
 /**
  * A cursor over one story. It has the steps every kind of test shares, from

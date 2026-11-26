@@ -217,6 +217,44 @@ describe("Story", () => {
     expect(shared(steps)).type.toBe<Story.Steps<typeof Static>>()
   })
 
+  it("a headless component is a story, with its Model, messages, props and events typed", () => {
+    const TipMessage = UiSchema.TaggedEnum({
+      Enter: { id: Schema.String },
+      Leave: {}
+    })
+    const TipsProvider = Component.define({
+      name: "TipsProvider",
+      props: Schema.Struct({ label: Schema.String }),
+      model: Schema.NullOr(Schema.String),
+      message: TipMessage,
+      events: Schema.Literal("Opened"),
+      shares: {
+        value: ({ model, props }) => ({ open: model, label: props.label }),
+        receives: ["Enter"]
+      }
+    }).make({
+      init: () => null,
+      update: ($, message) =>
+        message._tag === "Enter" ? $.set(message.id).emit("Opened") : null
+    })
+    expect(Story.make(TipsProvider, { label: "tips" })).type.toBe<
+      Effect.Effect<Story.Steps<typeof TipsProvider>, never, Scope.Scope>
+    >()
+    const steps = Story.start(TipsProvider, { label: "tips" })
+    expect(steps.model).type.toBe<string | null>()
+    expect(steps.current.props).type.toBe<{ readonly label: string }>()
+    expect(steps.send).type.toBeCallableWith(TipMessage.Leave())
+    expect(steps.send).type.toBeCallableWith((model: string | null) =>
+      model === null ? TipMessage.Enter({ id: "a" }) : TipMessage.Leave()
+    )
+    expect(steps.send).type.not.toBeCallableWith(CounterMessage.Increment())
+    expect(steps.emitted).type.toBeCallableWith("Opened")
+    expect(steps.emitted).type.not.toBeCallableWith("Closed")
+    expect(Story.make).type.not.toBeCallableWith(TipsProvider, { label: 1 })
+    const shared = <S extends Story.Steps.Any>(story: S): S => story
+    expect(shared(steps)).type.toBe<Story.Steps<typeof TipsProvider>>()
+  })
+
   it("resolves a Command with the definition's own message", () => {
     expect(todoItem.resolve).type.toBeCallableWith(
       SaveTodo,

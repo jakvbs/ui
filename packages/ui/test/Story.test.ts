@@ -670,6 +670,66 @@ describe("Story", () => {
       }))
   })
 
+  describe("headless components", () => {
+    const TipMessage = UiSchema.TaggedEnum({
+      Enter: { id: Schema.String },
+      Leave: {},
+      Saved: { id: Schema.String }
+    })
+    const SaveTip = Command.make(
+      "SaveTip",
+      { args: { id: Schema.String } },
+      ({ id }) => Effect.succeed(id)
+    )
+    // An owner of shared state with no view and no parts: only a story drives its `update`.
+    const TipsProvider = Component.define({
+      name: "TipsProvider",
+      props: Schema.Struct({ label: Schema.String }),
+      model: Schema.Struct({
+        open: Schema.NullOr(Schema.String),
+        saved: Schema.Array(Schema.String)
+      }),
+      message: TipMessage,
+      events: Schema.Literal("Opened"),
+      shares: {
+        value: ({ model, props }) => ({ open: model.open, label: props.label }),
+        receives: ["Enter", "Leave"]
+      }
+    }).make({
+      init: () => ({ open: null, saved: [] }),
+      update: ($, message) =>
+        TipMessage.match(message, {
+          Enter: ({ id }) =>
+            $.set({ ...$.model, open: id }).emit("Opened").run(
+              SaveTip.make({ id }).pipe(
+                Command.map((saved) => TipMessage.Saved({ id: saved }))
+              )
+            ),
+          Leave: () => ({ ...$.model, open: null }),
+          Saved: ({ id }) => ({ ...$.model, saved: [...$.model.saved, id] })
+        })
+    })
+
+    it.effect("Story.make drives a viewless owner's update, Commands and events", () =>
+      Effect.gen(function*() {
+        const story = yield* Story.make(TipsProvider, { label: "tips" })
+        assert.deepStrictEqual(story.model, { open: null, saved: [] })
+        story.send(TipMessage.Enter({ id: "a" })).emitted("Opened")
+          .expectExact(SaveTip.make({ id: "a" }))
+          .resolve(SaveTip, "a")
+        assert.deepStrictEqual(story.model, { open: "a", saved: ["a"] })
+        story.send((model) =>
+          model.open === null
+            ? TipMessage.Enter({ id: "b" })
+            : TipMessage.Leave()
+        )
+        assert.deepStrictEqual(story.model, { open: null, saved: ["a"] })
+        assert.deepStrictEqual(story.current.props, { label: "tips" })
+        story.props({ label: "more tips" })
+        assert.deepStrictEqual(story.current.props, { label: "more tips" })
+      }))
+  })
+
   describe("view defects", () => {
     const Message = UiSchema.TaggedEnum({ Bump: {} })
     const Broken = Component.define({

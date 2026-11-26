@@ -216,7 +216,6 @@ describe("p.child", () => {
         element(root, "picked c, clicked c").attrs["data-count"],
         "2"
       )
-      // @ts-expect-error Story.fromLog's signature takes no headless component, though the replay runs one
       const replay = Story.fromLog(Combo, root.log())
       assert.strictEqual(replay.path, "/App/Combo[combo]")
       assert.strictEqual(replay.replayed, 2)
