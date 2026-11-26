@@ -161,6 +161,35 @@ describe("Html", () => {
     })
   })
 
+  it("h.el gives any tag, such as svg, the HTML methods and untyped payloads", () => {
+    Html.component({
+      name: "Icon",
+      model: Schema.Null,
+      message: Msg
+    }).make({
+      init: () => null,
+      update: ($) => $.model,
+      view: (h) => {
+        expect(h.el("svg")).type.toBe<Html.Element<Msg>>()
+        expect(h.el("svg").class("icon").id("logo").style({ color: "red" }))
+          .type.toBe<Html.Element<Msg>>()
+        expect(h.el("svg", h.el("path"), Ticker(h, { key: "ticker" })))
+          .type.toBe<Html.Element<Msg, Clock>>()
+        expect(
+          h.el("svg").on("custom", (payload) => {
+            expect(payload).type.toBe<unknown>()
+            return Msg.Mounted()
+          })
+        ).type.toBe<Html.Element<Msg>>()
+        expect(h.el("svg").class).type.not.toBeCallableWith(true)
+        // An HTML `h` is still a `View.HelperBase`.
+        const Row = <M>(h: View.HelperBase<M, unknown>) => h.el("li", "row")
+        expect(Row(h)).type.toBe<View.ContainerBuilder<Msg>>()
+        return h.el("svg").class("icon")
+      }
+    })
+  })
+
   it("children returns the builder, so more children and attributes can follow", () => {
     Html.component({
       name: "Order",

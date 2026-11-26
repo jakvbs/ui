@@ -1789,6 +1789,35 @@ export type Tags<Msg> =
   }
 
 /**
+ * The `h.el` of an HTML view: any element by name, such as `svg` or
+ * `path`, with the HTML methods (`class`, `id`, `style` and the rest) and
+ * untyped event payloads.
+ *
+ * **Details**
+ *
+ * It comes before the core `h.el`, so a function typed with
+ * `View.HelperBase` still takes an HTML `h`. The node is `unknown`, as for
+ * the core `h.el`: type a ref or `onMount` through a named tag where the
+ * vocabulary has one.
+ *
+ * @stability experimental
+ * @category vocabulary
+ * @since 0.1.0
+ */
+export interface El<Msg> {
+  el(tag: string): Element<Msg>
+  el<
+    const C extends readonly [
+      View.Input<Msg, any>,
+      ...ReadonlyArray<View.Input<Msg, any>>
+    ]
+  >(
+    tag: string,
+    ...children: C
+  ): Element<Msg, View.Requirements<C[number]>>
+}
+
+/**
  * The type-level HTML vocabulary.
  *
  * @stability experimental
@@ -1800,6 +1829,7 @@ export interface Elements extends View.Elements {
   readonly Host: Host
   readonly Head: HtmlHead.Entry
   readonly HeadValue: HtmlHead.HtmlHead
+  readonly El: El<this["Msg"]>
 }
 
 /**
@@ -1887,8 +1917,18 @@ export const tags: Readonly<Record<string, VoidElement<any, any, any, any>>> =
   makeTags()
 
 /**
- * The vocabulary alone: its name and its tags. `Html.component` passes it to
- * `Component.define`.
+ * The builder `h.el(tag)` starts from in an HTML view: an `Element`, so a
+ * tag the vocabulary doesn't name, such as `svg`, gets the HTML methods.
+ *
+ * @stability experimental
+ * @category vocabulary
+ * @since 0.1.0
+ */
+export const el = (tag: string): Element<never> => new Element(tag)
+
+/**
+ * The vocabulary alone: its name, its tags and the builder `h.el` starts
+ * from. `Html.component` passes it to `Component.define`.
  *
  * **When to use**
  *
@@ -1901,7 +1941,7 @@ export const tags: Readonly<Record<string, VoidElement<any, any, any, any>>> =
  * @category vocabulary
  * @since 0.1.0
  */
-export const vocabulary: View.Vocabulary<Elements> = { name, tags }
+export const vocabulary: View.Vocabulary<Elements> = { name, tags, el }
 
 /**
  * Defines a component with the HTML element vocabulary already supplied,

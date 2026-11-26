@@ -240,6 +240,51 @@ describe("HtmlServer", { concurrent: false }, () => {
       }
     }).pipe(Effect.scoped))
 
+  it.effect("h.el builds any tag with the HTML methods, the same on the server, fresh client and hydrated client", () =>
+    Effect.gen(function*() {
+      const Icon = Html.component({
+        name: "Icon",
+        model: Schema.Boolean,
+        message: Schema.Boolean
+      }).make({
+        init: () => false,
+        update: (_, message) => message,
+        view: (h, active) =>
+          h.el("svg").class("icon", active && "active").id("logo")
+            .style({ color: "red" }).attr("viewBox", "0 0 24 24").children(
+              h.el("path", h.el("title", "Logo")).class("stroke").attr(
+                "d",
+                "M0 0h24v24H0z"
+              )
+            )
+      })
+      const rendered = yield* HtmlServer.renderToHtml(Icon, {})
+      expect(rendered.html).toBe(
+        "<!--[/Icon--><svg class=\"icon\" id=\"logo\" style=\"color:red\" viewBox=\"0 0 24 24\">" +
+          "<path class=\"stroke\" d=\"M0 0h24v24H0z\"><title>Logo</title></path></svg><!--]/Icon-->"
+      )
+      for (const hydrate of [false, true]) {
+        const app = yield* container(hydrate ? rendered.html : "")
+        const before = app.firstElementChild
+        const root = yield* (hydrate
+          ? HtmlHydrate.hydrateEffect(Icon, {}, app, rendered.state)
+          : BrowserHost.mountEffect(Icon, {}, app))
+        if (hydrate) expect(app.firstElementChild).toBe(before)
+        const svg = app.querySelector("svg")!
+        const path = app.querySelector("path")!
+        expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg")
+        expect(path.namespaceURI).toBe("http://www.w3.org/2000/svg")
+        expect(svg.getAttribute("class")).toBe("icon")
+        expect(svg.getAttribute("id")).toBe("logo")
+        expect(svg.getAttribute("viewBox")).toBe("0 0 24 24")
+        expect(path.getAttribute("class")).toBe("stroke")
+        root.send(true)
+        yield* tick
+        expect(app.querySelector("svg")).toBe(svg)
+        expect(svg.getAttribute("class")).toBe("icon active")
+      }
+    }).pipe(Effect.scoped))
+
   it.effect("drops javascript: and vbscript: URLs on the server, fresh client and hydrated client", () =>
     Effect.gen(function*() {
       const Page = Html.component({
