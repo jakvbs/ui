@@ -2060,6 +2060,11 @@ export const shorthand = <
  * A vocabulary that declares neither has `Head`'s host-neutral title
  * entries. Read them with `HeadEntry` and `HeadValue`.
  *
+ * `El` is read with `Msg` bound too: an object type whose `el` overloads
+ * come before the core ones on `h`, so `h.el(tag)` returns the vocabulary's
+ * builder, with its methods, for a tag it doesn't name. The runtime half is
+ * `Vocabulary.el`. Read it with `ElOf`.
+ *
  * @stability experimental
  * @category models
  * @since 0.1.0
@@ -2070,6 +2075,7 @@ export interface Elements {
   readonly Host: unknown
   readonly Head?: unknown
   readonly HeadValue?: unknown
+  readonly El?: unknown
 }
 
 /**
@@ -2138,6 +2144,17 @@ export interface Vocabulary<out V extends Elements = Elements> {
    */
   readonly head?: HeadFold | undefined
   /**
+   * The builder `h.el(tag)` starts from, for a tag the vocabulary may not
+   * name, such as an HTML vocabulary's `svg`. It returns a fresh builder
+   * that takes children. Without it, `h.el` starts from a
+   * `ContainerBuilder`. The type-level half is `Elements.El`.
+   */
+  readonly el?:
+    | ((tag: string) =>
+      & ElementBuilder<any, any, any, any>
+      & { readonly children: (...inputs: any) => any })
+    | undefined
+  /**
    * Phantom: the type-level half of the vocabulary. A vocabulary written as a
    * module, such as `Html`, exports it as an `undefined` value, so the module
    * namespace itself is a `Vocabulary`.
@@ -2158,15 +2175,31 @@ export type Tags<V, Msg> = [V] extends [never] ? {}
   : {}
 
 /**
+ * The `el` overloads a vocabulary puts ahead of the core ones on `h`, bound
+ * to a component's message type. Nothing when `V` is `never` or declares no
+ * `El`.
+ *
+ * @stability experimental
+ * @category utility types
+ * @since 0.1.0
+ */
+export type ElOf<V, Msg> = [V] extends [never] ? {}
+  : V extends { readonly El: unknown } ? (V & { readonly Msg: Msg })["El"]
+  : {}
+
+/**
  * Combines {@link Helper} with a vocabulary's {@link Tags}. When the
  * vocabulary declares its own `text` tag (such as a terminal or native
- * vocabulary), the vocabulary's `text` replaces `Helper.text`.
+ * vocabulary), the vocabulary's `text` replaces `Helper.text`. When it
+ * declares `El`, its `el` overloads come first, so `h.el(tag)` returns the
+ * vocabulary's builder.
  *
  * @stability experimental
  * @category utility types
  * @since 0.1.0
  */
 export type WithTags<Msg, Props, V> =
+  & ElOf<V, Msg>
   & ("text" extends keyof Tags<V, Msg> ? HelperBase<Msg, Props>
     : Helper<Msg, Props>)
   & Tags<V, Msg>
@@ -2423,10 +2456,13 @@ class HelperImpl<Msg, Props> implements Helper<Msg, Props> {
     return idOf(typeof at === "string" ? at : at.path, name, key)
   }
   el(tag: string, ...inputs: ReadonlyArray<Input<Msg, any>>): any {
-    const textParents = this.elements?.textParents
+    const elements = this.elements
+    const textParents = elements?.textParents
     const builder = textParents === undefined || textParents.includes(tag)
-      ? new ContainerBuilder<Msg>(tag)
-      : new NoTextBuilder<Msg>(tag, this.elements!)
+      ? elements?.el === undefined
+        ? new ContainerBuilder<Msg>(tag)
+        : elements.el(tag)
+      : new NoTextBuilder<Msg>(tag, elements!)
     return inputs.length === 0 ? builder : builder.children(...inputs)
   }
   text(value: string): Text {

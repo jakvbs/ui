@@ -56,7 +56,9 @@ const shared = { Saved: touch, Deleted: touch }
 describe("Component.define", () => {
   it("View.HelperBase and View.WithTags support pure views", () => {
     expect<View.WithTags<Message, unknown, Html.Elements>>().type.toBe<
-      View.Helper<Message, unknown> & View.Tags<Html.Elements, Message>
+      & Html.El<Message>
+      & View.Helper<Message, unknown>
+      & View.Tags<Html.Elements, Message>
     >()
     expect<View.Helper<Message, unknown>["text"]>().type.toBe<
       (text: string) => View.Text

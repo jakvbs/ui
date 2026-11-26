@@ -39,6 +39,31 @@ const Board = Html.component({
 const log = Locator.tag("output")
 
 describe("HtmlScene", () => {
+  it.effect("h.el gives any tag, such as svg, the HTML methods", () =>
+    Effect.gen(function*() {
+      const Icon = Html.component({
+        name: "Icon",
+        model: Schema.Boolean,
+        message: Schema.Literal("Toggled")
+      }).make({
+        init: () => false,
+        update: ($) => !$.model,
+        view: (h, active) =>
+          h.button.on("click", "Toggled").children(
+            h.el("svg").class("icon", active && "active").attr(
+              "aria-hidden",
+              "true"
+            ).children(h.el("path").class("stroke"))
+          )
+      })
+      const scene = yield* HtmlScene.make(Icon, {})
+      const svg = Locator.tag("svg")
+      scene.expect(svg).toHaveAttribute("class", "icon")
+        .expect(Locator.tag("path")).toHaveAttribute("class", "stroke")
+        .click(Locator.tag("button"))
+        .expect(svg).toHaveAttribute("class", "icon active")
+    }))
+
   it.effect("drop goes to the innermost target that accepts the drag, and throws when none does", () =>
     Effect.gen(function*() {
       const scene = yield* HtmlScene.make(Board, {})
