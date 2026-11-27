@@ -147,11 +147,14 @@ import * as Context from "effect/Context"
 import * as Schema from "effect/Schema"
 import type * as Types from "effect/Types"
 import * as Component from "../Component.ts"
+import * as Block from "../internal/block.ts"
+import * as blockRun from "../internal/blockRun.ts"
 import { handle } from "../internal/handler.ts"
 import * as Renderer from "../Renderer.ts"
 import * as View from "../View.ts"
 import type * as HtmlHead from "./HtmlHead.ts"
 import { cssProperty } from "./internal/cssProperty.ts"
+import * as domBlock from "./internal/domBlock.ts"
 import * as elements from "./internal/elements.ts"
 
 // ---------------------------------------------------------------------------
@@ -1970,6 +1973,86 @@ export const vocabulary: View.Vocabulary<Elements> = { name, tags, el }
  */
 export const component: Component.Define<Elements> = Component
   .withElements(vocabulary)
+
+/**
+ * Declares a block: a fixed tree of HTML elements and text, written once with
+ * `h`, whose `slot`s are the only parts that change. Calling the block with
+ * its arguments gives the node that renders them, and `keyed` gives one with
+ * a key, for a row of a list.
+ *
+ * **Details**
+ *
+ * The blueprint runs once, the first time the block renders. A slot takes a
+ * function of the block's arguments and returns a stand-in that goes where
+ * its value does: `slot.text` in the children, `slot.class` in `class`,
+ * `slot.attr` as an attribute's value, `slot.prop` as a property's and
+ * `slot.on` as a handler. A text, class or attribute stand-in can be part of
+ * a longer string, such as `"Row " + slot.text(...)`. Everything that isn't a
+ * slot is fixed.
+ *
+ * Using a block makes one small node instead of an element tree. The browser
+ * host makes a block's nodes by copying a tree it made once, and when a
+ * block's arguments are the same as last render's, compared with
+ * `Object.is`, it patches nothing; otherwise it writes the slots whose value
+ * changed. Its events go through the host's delegation, as an element's do,
+ * so a block adds no listeners. A slot's handler is called when the event
+ * fires, with the latest arguments. The server and the test hosts render the
+ * element tree a block stands for, so its HTML, its hydration and the
+ * queries of a test are an element tree's.
+ *
+ * **Gotchas**
+ *
+ * A block holds only elements and text: no child component, `h.lazy` of
+ * one, outlet, other block, key, ref, `onMount` or headless part, and the
+ * browser host takes no `<form>`. A slot's function must depend only on the
+ * arguments: it may be called again with the previous ones to find out
+ * whether its value changed. Declare the block once, outside the view.
+ *
+ * **Example** (A table row as a block)
+ *
+ * ```ts
+ * import { UiSchema } from "@effect/ui"
+ * import { Html } from "@effect/ui/html"
+ * import { Schema } from "effect"
+ *
+ * const Message = UiSchema.TaggedEnum({ Select: { id: Schema.Number } })
+ * type Row = { readonly id: number; readonly label: string }
+ *
+ * const RowBlock = Html.block<typeof Message.Type, [row: Row, selected: boolean]>((h, slot) =>
+ *   h.tr.class(slot.class((_, selected) => selected && "danger")).children(
+ *     h.td.children(slot.text((row) => String(row.id))),
+ *     h.td.children(
+ *       h.a.on("click", slot.on((row) => Message.Select({ id: row.id })))
+ *         .children(slot.text((row) => row.label))
+ *     )
+ *   )
+ * )
+ *
+ * const rows = (h: Html.H<typeof Message.Type>, rows: ReadonlyArray<Row>, selected: number) =>
+ *   h.tbody.children(rows.map((row) => RowBlock.keyed(String(row.id), row, row.id === selected)))
+ * ```
+ *
+ * @stability experimental
+ * @category constructors
+ * @since 0.1.0
+ */
+export const block = <Msg, Args extends ReadonlyArray<unknown> = []>(
+  blueprint: (
+    h: H<Msg>,
+    slot: View.Slots<Msg, Args>
+  ) => View.Content<Msg, never>
+): View.BlockDef<Msg, Args> => {
+  // Blocks are registered with the runtime and the browser host by the first one declared, so an
+  // app that declares none carries none of their code.
+  blockRun.register()
+  domBlock.register()
+  return Block.define<Msg, Args>((slots) =>
+    blueprint(
+      View.makeHelper<Msg, unknown, Elements>(undefined, vocabulary),
+      slots
+    )
+  )
+}
 
 // ---------------------------------------------------------------------------
 // refs

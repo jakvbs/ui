@@ -68,6 +68,38 @@ const dropTargetEvents: ReadonlySet<string> = new Set([
   "drop"
 ])
 
+/**
+ * What the browser host does with blocks, registered by `Html.block`: a host made after it copies
+ * a block's tree, and one made before renders the element tree the block stands for.
+ *
+ * @internal
+ */
+export interface DomBlocks {
+  readonly make: (
+    host: Kernel.Host<globalThis.Node>,
+    listen: (name: string) => void
+  ) => Kernel.BlockHost<globalThis.Node>
+  /** The handlers of `node`, an element of the block of `rec`, for its latest arguments. */
+  readonly element: (
+    rec: Kernel.Rec,
+    node: globalThis.Node
+  ) => Pick<View.Element<any, any>, "handlers" | "eventOptions"> | undefined
+  /**
+   * The innermost element of the block of `rec`, whose root is `path[index]`, that an event of
+   * `type` passed from `path[from]` and has a handler for it.
+   */
+  readonly innermost: (
+    rec: Kernel.Rec,
+    path: ReadonlyArray<globalThis.Node>,
+    from: number,
+    index: number,
+    type: string
+  ) => globalThis.Node | undefined
+}
+
+/** @internal */
+export const blockSupport: { run: DomBlocks | undefined } = { run: undefined }
+
 const typesOf = (event: DragEvent): ReadonlyArray<string> =>
   Array.from(event.dataTransfer?.types ?? [], (type) => type.toLowerCase())
 
@@ -371,8 +403,15 @@ export const makeHost = (
     restore.add(target)
   }
 
-  const elementOf = (node: globalThis.Node) =>
-    (node as Node).$r?.v as View.Element<any, any> | undefined
+  const elementOf = (
+    node: globalThis.Node,
+    rec = (node as Node).$r
+  ): Pick<View.Element<any, any>, "handlers" | "eventOptions"> | undefined =>
+    rec === undefined
+      ? undefined
+      : rec.v._tag === "Block"
+      ? blockSupport.run!.element(rec, node)
+      : rec.v as View.Element<any, any>
 
   /** Applies a sending handler's options to its event. */
   const sent = (
@@ -395,10 +434,10 @@ export const makeHost = (
     node: globalThis.Node,
     name: string,
     payload: () => unknown,
-    event?: Event
+    event?: Event,
+    rec = (node as Node).$r
   ): boolean => {
-    const rec = (node as Node).$r
-    const element = rec?.v as View.Element<any, any> | undefined
+    const element = elementOf(node, rec)
     const handler = element?.handlers[name]
     if (handler === undefined) return false
     const options = element!.eventOptions[name]
@@ -610,7 +649,13 @@ export const makeHost = (
     for (let index = from; index < path.length; index++) {
       node = path[index]!
       if (node === container) break
-      if (dispatch(node, event.type, payload, event)) return true
+      const rec = (node as Node).$r
+      if (rec !== undefined && rec.v._tag === "Block" && rec.node === node) {
+        node =
+          blockSupport.run!.innermost(rec, path, from, index, event.type) ??
+            node
+        if (dispatch(node, event.type, payload, event, rec)) return true
+      } else if (dispatch(node, event.type, payload, event)) return true
       if (own) break
     }
     return false
@@ -779,7 +824,11 @@ export const makeHost = (
     transition.finished.catch(ignore)
   }
 
-  return {
+  const host: Kernel.Host<globalThis.Node> & {
+    readonly dispose: () => void
+    readonly pause: (on: boolean) => void
+  } = {
+    block: undefined,
     createElement(tag, parent) {
       if (svgTagSet.has(tag) || inSvg(parent)) {
         return document.createElementNS(SVG, tag)
@@ -1066,4 +1115,9 @@ export const makeHost = (
       }
     }
   }
+  if (blockSupport.run !== undefined) {
+    ;(host as { block?: Kernel.BlockHost<globalThis.Node> }).block =
+      blockSupport.run.make(host, listen)
+  }
+  return host
 }

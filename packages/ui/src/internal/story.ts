@@ -594,6 +594,9 @@ const expandRoot = <Msg>(
           any
         >
       }
+      case "Block":
+        // A story shows the element tree a block stands for, as a host that doesn't copy trees does.
+        return node.block["~expand"](node)
       case "Element": {
         let changed = false
         const children = node.children.map((child) => {

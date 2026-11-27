@@ -14,6 +14,7 @@ import type * as Fiber from "effect/Fiber"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { TypeId as FeatureId } from "../Feature.ts"
 import * as View from "../View.ts"
+import type * as Block from "./block.ts"
 import { propsEqual } from "./equal.ts"
 import { segmentOf, slotSegment } from "./paths.ts"
 
@@ -77,7 +78,58 @@ export interface Host<N = any> {
   readonly server?: Server | undefined
   readonly inert?: boolean | undefined
   readonly skipped?: ((path: string) => void) | undefined
+  /**
+   * Makes a block's nodes by copying a tree. Without it, a block is the element tree it stands
+   * for.
+   */
+  readonly block?: BlockHost<N> | undefined
 }
+
+/**
+ * What a host that copies trees does for blocks.
+ *
+ * @internal
+ */
+export interface BlockHost<N = any> {
+  /** Makes the tree a block's nodes are copied from, once per block. */
+  readonly proto: (
+    template: View.Element<any, never>,
+    compiled: Block.Compiled
+  ) => N
+  /** A deep copy of a tree `proto` made. */
+  readonly clone: (proto: N) => N
+  /** The child of `node` at `index`. */
+  readonly childAt: (node: N, index: number) => N
+  /** Lets the block's events find `rec`. Called for a block with handlers. */
+  readonly attach: (root: N, rec: Rec, compiled: Block.Compiled) => void
+  /**
+   * While hydrating: the server's nodes for the block, in the shape of its template, or
+   * `undefined` to make them.
+   */
+  readonly adopt?: ((compiled: Block.Compiled) => N | undefined) | undefined
+}
+
+/**
+ * What the runtime does with a block, registered by `Html.block`: a view holds a block only once
+ * one is declared, so an app without blocks carries none of this.
+ *
+ * @internal
+ */
+export interface BlockRun {
+  readonly create: (inst: Instance, view: View.Block<any>) => Rec
+  /** Patches `old`, of `prev`, which `pairs` paired with `view`. */
+  readonly patch: (
+    inst: Instance,
+    old: Rec,
+    prev: View.Node<any, any>,
+    view: View.Block<any>
+  ) => void
+  /** Sets the controlled properties a block's slots write again. */
+  readonly restore: (host: Host, rec: Rec) => void
+}
+
+/** @internal */
+export const blocks: { run: BlockRun | undefined } = { run: undefined }
 
 /** @internal */
 export interface Server {
@@ -1321,7 +1373,10 @@ export const create = (inst: Instance, view: View.Node<any, any>): Rec => {
         try {
           for (let index = 0; index < views.length; index++) {
             const kid = kids[index] = create(inst, views[index]!)
-            if (plain && kid.v._tag === "Element" && !kid.plain) plain = false
+            if (
+              plain && !kid.plain &&
+              (kid.v._tag === "Element" || kid.v._tag === "Block")
+            ) plain = false
             placeNew(host, node, kid)
           }
         } finally {
@@ -1361,6 +1416,8 @@ export const create = (inst: Instance, view: View.Node<any, any>): Rec => {
     }
     case "Outlet":
       return createOutlet(inst, view)
+    case "Block":
+      return blocks.run!.create(inst, view)
   }
 }
 
@@ -1400,8 +1457,11 @@ export const pairs = (
   if (old === view) return true
   switch (old._tag) {
     case "Element":
-      return view._tag === "Element" && old.tag === view.tag &&
-        old.elementKey === view.elementKey
+      return view._tag === "Element"
+        ? old.tag === view.tag && old.elementKey === view.elementKey
+        // The tree a block stands for: a host that doesn't copy trees renders it.
+        : view._tag === "Block" && old.elementKey === view.key &&
+          old.tag === view.block["~tag"]()
     case "Text":
       return view._tag === "Text"
     case "Child":
@@ -1409,14 +1469,20 @@ export const pairs = (
         old.key === view.key
     case "Outlet":
       return view._tag === "Outlet" && old.name === view.name
+    case "Block":
+      return view._tag === "Block" && old.block === view.block &&
+        old.key === view.key
   }
 }
 
 const patch = (inst: Instance, old: Rec, view: View.Node<any, any>): Rec => {
   const prev = old.v
   if (prev === view) {
-    if (inst.tree.host.controlled !== undefined && view._tag === "Element") {
-      restore(inst.tree.host, old)
+    if (inst.tree.host.controlled !== undefined) {
+      if (view._tag === "Element") restore(inst.tree.host, old)
+      else if (view._tag === "Block" && !old.plain) {
+        blocks.run!.restore(inst.tree.host, old)
+      }
     }
     return old
   }
@@ -1445,6 +1511,9 @@ const patch = (inst: Instance, old: Rec, view: View.Node<any, any>): Rec => {
       refresh(inst, placed)
       return old
     }
+    case "Block":
+      blocks.run!.patch(inst, old, prev, view)
+      return old
   }
 }
 
@@ -1523,7 +1592,8 @@ const refreshed = {}
 
 // Only element descendants are scanned. Patching a changed element also patches
 // its element ancestors, clearing `plain` so the next restore scans them again.
-const restore = (host: Host, rec: Rec): boolean => {
+/** @internal */
+export const restore = (host: Host, rec: Rec): boolean => {
   if (rec.plain) return false
   const view = rec.v as View.Element<any, any>
   let found = false
@@ -1531,7 +1601,12 @@ const restore = (host: Host, rec: Rec): boolean => {
   if (kids !== undefined) {
     for (let index = 0; index < kids.length; index++) {
       const kid = kids[index]!
-      if (kid.v._tag === "Element" && restore(host, kid)) found = true
+      if (kid.v._tag === "Element") {
+        if (restore(host, kid)) found = true
+      } else if (kid.v._tag === "Block" && !kid.plain) {
+        blocks.run!.restore(host, kid)
+        found = true
+      }
     }
   }
   const props = view.props
@@ -1598,7 +1673,8 @@ const patchProps = (
   }
 }
 
-const patchElement = (
+/** @internal */
+export const patchElement = (
   inst: Instance,
   rec: Rec,
   prev: View.Element<any, any>,
@@ -1688,6 +1764,8 @@ const owned = (
 const keyOf = (view: View.Node<any, any>): unknown =>
   view._tag === "Element"
     ? view.elementKey
+    : view._tag === "Block"
+    ? view.key
     : view._tag === "Child"
     ? (view.key === "" ? view.component : view.key)
     : undefined

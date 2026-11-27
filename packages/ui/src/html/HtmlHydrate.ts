@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import type * as Scope from "effect/Scope"
 import type * as Component from "../Component.ts"
+import type * as Block from "../internal/block.ts"
 import * as hydrateRun from "../internal/hydrateRun.ts"
 import type * as Kernel from "../internal/kernel.ts"
 import { jsonCodecOf } from "../internal/stateCodec.ts"
@@ -392,8 +393,63 @@ const between = (
     }
   }
 
+  // Whether the server's `node` has the shape of a block's tree: its elements, its fixed text and
+  // attributes, and a text node where each text slot writes, which an empty one may have lost and
+  // gets back. The slots are written after.
+  const shaped = (node: Element, plan: Block.Plan): boolean => {
+    const names = new Set<string>()
+    for (const name in plan.attrs) {
+      if (node.getAttribute(name) !== plan.attrs[name]) return false
+      names.add(name.toLowerCase())
+    }
+    for (const slot of plan.attrSlots) names.add(slot.name.toLowerCase())
+    for (const slot of plan.propSlots) names.add(slot.name.toLowerCase())
+    for (const name of node.getAttributeNames()) {
+      if (!names.has(name.toLowerCase())) return false
+    }
+    let child = node.firstChild
+    for (const part of plan.children) {
+      if (typeof part === "string") {
+        if (
+          child === null || child.nodeType !== TEXT ||
+          (child as Text).data !== part
+        ) return false
+      } else if ("kind" in part) {
+        if (child === null || child.nodeType !== TEXT) {
+          node.insertBefore(node.ownerDocument.createTextNode(""), child)
+          continue
+        }
+      } else if (
+        child === null || child.nodeType !== ELEMENT ||
+        !matches(child, part.tag) ||
+        !shaped(child as Element, part)
+      ) return false
+      child = child.nextSibling
+    }
+    return child === null
+  }
+
   const host: Kernel.Host<Node> = {
     ...base,
+    block: base.block === undefined ? undefined : {
+      ...base.block,
+      clone(proto) {
+        const node = base.block!.clone(proto)
+        ours.add(node)
+        made = true
+        return node
+      },
+      adopt(compiled) {
+        const node = take(compiled.tag)
+        if (node === null) return undefined
+        if (!shaped(node as Element, compiled.plan)) {
+          drop(node)
+          return undefined
+        }
+        at = node.nextSibling
+        return node
+      }
+    },
     // A node may be the server's, already in place, so attributes and inserts take the
     // methods below.
     createAttrs: undefined,

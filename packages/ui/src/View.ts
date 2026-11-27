@@ -61,6 +61,7 @@ export type Node<Msg, R = never> =
   | Text
   | Child<Msg, R>
   | Outlet
+  | Block<Msg>
 
 /**
  * Where a component places what its parent passed for one of its slots:
@@ -396,6 +397,107 @@ export interface Child<out Msg, out R = never> {
 }
 
 /**
+ * One use of a block: the block, its key and the arguments its slots read.
+ *
+ * **Details**
+ *
+ * A block is a fixed tree of elements and text, declared once with
+ * `Html.block`, whose slots are the only parts that change. Using it makes
+ * this one small node, whatever the size of the tree. A host that can copy
+ * a tree, such as the browser's, makes the tree's nodes by copying one it
+ * made once, and patches a block whose arguments are the same, compared with
+ * `Object.is`, by doing nothing; otherwise it writes only the slots whose
+ * value changed. Every other host, the server's and the test hosts', sees the
+ * element tree the block stands for: see `BlockDef`.
+ *
+ * Up to three arguments are held in `a0`, `a1` and `a2`. A block of more
+ * holds them all in `args`.
+ *
+ * @stability experimental
+ * @category models
+ * @since 0.1.0
+ */
+export interface Block<out Msg> {
+  readonly _tag: "Block"
+  readonly block: BlockDef<Msg, any>
+  /** Keeps the block's nodes when its siblings move, as an element's key does. */
+  readonly key: string | undefined
+  readonly a0: unknown
+  readonly a1: unknown
+  readonly a2: unknown
+  /** Every argument, for a block of more than three; otherwise `undefined`. */
+  readonly args: ReadonlyArray<unknown> | undefined
+}
+
+/**
+ * A block declared with `Html.block`: called with its arguments, it gives the
+ * `Block` node that renders them, and `keyed` gives one with a key.
+ *
+ * **Details**
+ *
+ * The blueprint runs once, the first time the block renders, with a helper
+ * and the block's `Slots`. What it returns is the block's tree: elements,
+ * their attributes, properties and handlers, and text. A slot marks a part of
+ * it that is a function of the arguments. Everything else is fixed.
+ *
+ * A slot's function must depend only on the arguments, as a view depends
+ * only on its Model: the runtime calls it when the arguments change, and may
+ * call it again with the previous ones to find out whether its value changed.
+ *
+ * @stability experimental
+ * @category models
+ * @since 0.1.0
+ */
+export interface BlockDef<out Msg, in Args extends ReadonlyArray<unknown>> {
+  (...args: Args): Block<Msg>
+  /** The block with `key`, which keeps its nodes when its siblings move. */
+  keyed(key: string, ...args: Args): Block<Msg>
+  /**
+   * The element tree a use of the block stands for, for a host that doesn't
+   * copy trees and for a query of a view.
+   *
+   * @internal
+   */
+  readonly "~expand": (block: Block<any>) => Element<any, never>
+  /**
+   * The tag of the block's root element.
+   *
+   * @internal
+   */
+  readonly "~tag": () => string
+}
+
+/**
+ * What a block's blueprint marks its changing parts with. Each takes a
+ * function of the block's arguments and returns a stand-in that the
+ * blueprint puts where the value goes.
+ *
+ * **Details**
+ *
+ * - `text` stands in for text, as a child or part of one: `h.td.children(slot.text((row) => row.label))`.
+ * - `class` stands in for a class token: `h.tr.class("row", slot.class((_, selected) => selected && "danger"))`.
+ * - `attr` stands in for an attribute's value, or part of one. `undefined` leaves the attribute out.
+ * - `prop` stands in for a property's value: `h.input.value(slot.prop((draft) => draft))`.
+ * - `on` stands in for a handler. It returns the message the event sends, or a function of the
+ *   event's payload, as `on` takes, and is called when the event fires, with the latest arguments.
+ *
+ * A stand-in is only meaningful in the blueprint that made it.
+ *
+ * @stability experimental
+ * @category models
+ * @since 0.1.0
+ */
+export interface Slots<Msg, Args extends ReadonlyArray<unknown>> {
+  text(value: (...args: Args) => string): string
+  class(value: (...args: Args) => string | false | null | undefined): string
+  attr(value: (...args: Args) => string | undefined): string
+  prop<A>(value: (...args: Args) => A): A
+  on<P = any>(
+    value: (...args: Args) => Handler<Msg, P>
+  ): (payload: P) => Msg | undefined
+}
+
+/**
  * Helper types for `Child`.
  *
  * @stability experimental
@@ -616,7 +718,7 @@ export type Content<Msg, R = never> =
  */
 export type Requirements<T> = 0 extends 1 & T ? any :
   T extends string | false | null | undefined ? never
-  : T extends Text | Outlet ? never
+  : T extends Text | Outlet | Block<any> ? never
   : T extends ReadonlyArray<infer E> ? Requirements<E>
   : T extends Child<infer _Msg, infer R> ? R
   : T extends Element<infer _Msg, infer R> ? R
@@ -2489,6 +2591,8 @@ export const textOf = (node: Node<any, any>): string => {
       return slotNodes(node).map(textOf).join("")
     case "Outlet":
       return ""
+    case "Block":
+      return textOf(node.block["~expand"](node))
   }
 }
 
@@ -2504,6 +2608,11 @@ export const textOf = (node: Node<any, any>): string => {
 export const nodes = function*<Msg>(
   node: Node<Msg, any>
 ): Generator<Node<Msg, any>> {
+  if (node._tag === "Block") {
+    // A block is the element tree it stands for.
+    yield* nodes(node.block["~expand"](node))
+    return
+  }
   yield node
   if (node._tag === "Element") {
     for (const child of node.children) yield* nodes(child)

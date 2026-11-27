@@ -16,7 +16,8 @@ import { segment } from "./paths.ts"
  */
 const isKeyed = (view: View.Node<any, any>): boolean =>
   view._tag === "Child" || view._tag === "Outlet" ||
-  (view._tag === "Element" && view.elementKey !== undefined)
+  (view._tag === "Element" && view.elementKey !== undefined) ||
+  (view._tag === "Block" && view.key !== undefined)
 
 /**
  * A keyed node's key among its siblings.
@@ -28,6 +29,8 @@ const keyOf = (view: View.Node<any, any>): string =>
     "c:" + segment(view) :
     view._tag === "Outlet" ?
     "o:" + view.name :
+    view._tag === "Block" ?
+    "e:" + view.block["~tag"]() + "[" + view.key + "]" :
     "e:" + (view as View.Element<any, any>).tag + "[" +
     (view as View.Element<any, any>).elementKey + "]"
 
@@ -46,11 +49,15 @@ export const same = (
     case "Child":
       return view._tag === "Child" && old.component === view.component
     case "Element":
-      return view._tag === "Element" && old.tag === view.tag
+      return view._tag === "Element"
+        ? old.tag === view.tag
+        : view._tag === "Block" && old.tag === view.block["~tag"]()
     case "Text":
       return view._tag === "Text"
     case "Outlet":
       return view._tag === "Outlet" && old.name === view.name
+    case "Block":
+      return view._tag === "Block" && old.block === view.block
   }
 }
 

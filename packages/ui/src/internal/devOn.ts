@@ -16,8 +16,13 @@ export const checkKeys = (
   let seen: Set<string> | undefined
   for (let index = 0; index < views.length; index++) {
     const view = views[index]!
-    if (view._tag !== "Element" || view.elementKey === undefined) continue
-    const key = view.tag + "[" + view.elementKey + "]"
+    const key = view._tag === "Element" && view.elementKey !== undefined
+      ? view.tag + "[" + view.elementKey + "]"
+      : view._tag === "Block" && view.key !== undefined
+      // Read through the block, as View imports this file.
+      ? view.block["~tag"]() + "[" + view.key + "]"
+      : undefined
+    if (key === undefined) continue
     if ((seen ??= new Set()).has(key)) {
       throw new Error(path + ": two siblings share the key " + key)
     }

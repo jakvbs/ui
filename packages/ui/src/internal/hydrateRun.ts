@@ -58,7 +58,8 @@ const methods = [
   "setProp",
   "made",
   "insert",
-  "append"
+  "append",
+  "block"
 ] as const
 
 const use = (target: Kernel.Host, from: Kernel.Host): void => {
