@@ -826,8 +826,40 @@ export const makeHost = (
         return document.createElementNS(SVG, tag)
       }
       const element = document.createElement(tag)
-      if (tag.length === 4 && tag.toLowerCase() === "form") form(element)
+      if (
+        tag.length === 4 &&
+        (tag === "form" ||
+          ((tag.charCodeAt(0) | 32) === 102 && tag.toLowerCase() === "form"))
+      ) form(element)
       return element
+    },
+    // The attributes of an element `createElement` just made from `tag`: what `normalizeAttrs`
+    // and `setAttr` do, in one pass when every name is canonical. Such an element has no
+    // attribute and no style yet, and a built-in HTML element's `className` and `id` set the
+    // attribute.
+    createAttrs(node, tag, attrs) {
+      const element = node as HTMLElement
+      for (const name in attrs) {
+        if (attributeName(name, false) !== name) {
+          const normalized = this.normalizeAttrs!(node, attrs)
+          for (const name in normalized) {
+            this.setAttr(node, name, normalized[name])
+          }
+          return
+        }
+      }
+      const builtIn = element.namespaceURI !== SVG && !isCustomTag(tag)
+      for (const name in attrs) {
+        const value = attrs[name]!
+        if (builtIn && name === "class") element.className = value
+        else if (builtIn && name === "id") element.id = value
+        else if (!url.blockedAttributeOn(element, name, value)) {
+          element.setAttribute(name, value)
+        }
+      }
+    },
+    append(parent: Node, node) {
+      parent.appendChild(node)
     },
     form,
     createText: (text) => document.createTextNode(text),
@@ -857,7 +889,7 @@ export const makeHost = (
       }
       if (
         value !== undefined &&
-        url.blockedAttribute(element.localName, normalized, value)
+        url.blockedAttributeOn(element, normalized, value)
       ) {
         value = undefined
       }

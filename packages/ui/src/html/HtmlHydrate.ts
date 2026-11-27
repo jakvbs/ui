@@ -440,6 +440,10 @@ const between = (
 
   const host: Kernel.Host<Node> = {
     ...base,
+    // A node may be the server's, already in place, so attributes and inserts take the
+    // methods below.
+    createAttrs: undefined,
+    append: undefined,
     createElement(tag, props, into) {
       const node = take(tag)
       if (node === null) {

@@ -1302,6 +1302,35 @@ describe("BrowserHost", { concurrent: false }, () => {
         }
       }).pipe(Effect.scoped))
 
+    it.effect("a new element's attributes are the ones a patch would set", () =>
+      Effect.gen(function*() {
+        const Page = Html.component({
+          name: "Attributes",
+          model: Schema.Number,
+          message: ListMessage
+        }).make({
+          init: () => 0,
+          update: ($) => $.model,
+          view: (h) =>
+            h.div(
+              h.p.class("a b").id("p1").attr("title", "t").children("p"),
+              h.a.attr("href", "javascript:alert(1)").children("blocked"),
+              h.a.attr("href", "/ok").children("kept"),
+              h.svg.attr("class", "icon").attr("viewBox", "0 0 1 1"),
+              h.div.attr("DATA-X", "1").attr("class", "upper")
+            )
+        })
+        const app = yield* container
+        yield* BrowserHost.mountEffect(Page, {}, app)
+        expect(app.innerHTML).toBe(
+          "<div><p class=\"a b\" id=\"p1\" title=\"t\">p</p><a>blocked</a><a href=\"/ok\">kept</a>" +
+            "<svg class=\"icon\" viewBox=\"0 0 1 1\"></svg><div data-x=\"1\" class=\"upper\"></div></div>"
+        )
+        const svg = app.querySelector("svg")!
+        expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg")
+        expect(svg.getAttribute("class")).toBe("icon")
+      }).pipe(Effect.scoped))
+
     it.effect("a custom element's class is set as an attribute, whatever its className does", () =>
       Effect.gen(function*() {
         const seen: Array<string | null> = []
