@@ -44,6 +44,19 @@ export interface Host<N = any> {
     ) => Readonly<Record<string, string>>)
     | undefined
   readonly setProp: (node: N, name: string, value: unknown) => void
+  /**
+   * Sets the attributes of an element `createElement` just made from `tag`,
+   * as `normalizeAttrs` and `setAttr` would. Without it, those are called.
+   */
+  readonly createAttrs?:
+    | ((node: N, tag: string, attrs: Readonly<Record<string, string>>) => void)
+    | undefined
+  /**
+   * Appends a node `createElement` or `createText` just made, which has no
+   * parent yet, as `insert` with no `before` would. Without it, `insert` is
+   * called.
+   */
+  readonly append?: ((parent: N, node: N) => void) | undefined
   readonly made?: ((node: N, inst: Instance) => void) | undefined
   readonly form?: ((node: N) => void) | undefined
   readonly setEvents: (node: N, record: Rec, first: boolean) => void
@@ -1045,6 +1058,14 @@ export const place = (
     }}
 }
 
+// `place` at the end of `parent` for a rec `create` just made: an element's or text's node has no
+// parent yet.
+const placeNew = (host: Host, parent: unknown, rec: Rec): void => {
+  if (rec.node === undefined) place(host, parent, rec, null)
+  else if (host.append !== undefined) host.append(parent, rec.node)
+  else host.insert(parent, rec.node, null)
+}
+
 const remove = (inst: Instance, parent: unknown, rec: Rec): void => {
   const nodes = nodesOf(rec, [])
   release(inst, rec)
@@ -1282,7 +1303,11 @@ export const create = (inst: Instance, view: View.Node<any, any>): Rec => {
     case "Element": {
       if (view.owned?.length) view = owned(inst, view, view.owned)
       const node = host.createElement(view.tag, into)
-      if (view.attrs !== View.noFields) setAttrs(host, node, view.attrs)
+      if (view.attrs !== View.noFields) {
+        if (host.createAttrs !== undefined) {
+          host.createAttrs(node, view.tag, view.attrs)
+        } else setAttrs(host, node, view.attrs)
+      }
       const views = view.children
       let kids: Array<Rec> | undefined
       // Whether `restore` would find nothing to restore here, as it sets `plain` after a scan:
@@ -1297,7 +1322,7 @@ export const create = (inst: Instance, view: View.Node<any, any>): Rec => {
           for (let index = 0; index < views.length; index++) {
             const kid = kids[index] = create(inst, views[index]!)
             if (plain && kid.v._tag === "Element" && !kid.plain) plain = false
-            place(host, node, kid, null)
+            placeNew(host, node, kid)
           }
         } finally {
           into = outer
@@ -1605,7 +1630,7 @@ const patchElement = (
       into = node
       try {
         for (let index = 0; index < views.length; index++) {
-          place(host, node, kids[index] = create(inst, views[index]!), null)
+          placeNew(host, node, kids[index] = create(inst, views[index]!))
         }
       } finally {
         into = outer

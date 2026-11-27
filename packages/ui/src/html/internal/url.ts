@@ -63,6 +63,22 @@ export const blockedAttribute = (
       animation.test(tag) && isScript(value)
 
 /**
+ * `blockedAttribute` for `element`, whose `localName` is read only for the
+ * names of animation elements that take a URL.
+ *
+ * @internal
+ */
+export const blockedAttributeOn = (
+  element: { readonly localName: string },
+  name: string,
+  value: string
+): boolean =>
+  attributes.has(name)
+    ? isScript(value)
+    : (name === "values" || name === "to" || name === "from" ||
+      name === "by") && blockedAttribute(element.localName, name, value)
+
+/**
  * Whether a URL is blocked for property `name` of a built-in `tag`.
  *
  * @internal
