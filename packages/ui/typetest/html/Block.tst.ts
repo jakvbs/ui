@@ -91,3 +91,26 @@ describe("Html.block", () => {
     expect(Static).type.not.toBeCallableWith(1)
   })
 })
+
+describe("h.keyed", () => {
+  it("gives the nodes of a list's items, with the messages of what render makes", () => {
+    const view = (h: Html.H<Message>, rows: ReadonlyArray<Row>) =>
+      h.tbody.children(
+        h.keyed(
+          rows,
+          (row, index) => RowBlock.keyed(String(row.id), row, index === 0)
+        )
+      )
+    expect(view).type.toBeCallableWith({} as Html.H<Message>, [{
+      id: 1,
+      label: "a"
+    }])
+    const h = {} as Html.H<Message>
+    expect(h.keyed([{ id: 1, label: "a" }], (row) => h.tr.key(String(row.id))))
+      .type.toBe<
+      ReadonlyArray<View.Node<Message, never>>
+    >()
+    // Text is not a list item: it can't have a key.
+    expect(h.keyed).type.not.toBeCallableWith([1], (n: number) => String(n))
+  })
+})

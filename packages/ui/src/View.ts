@@ -751,6 +751,9 @@ export const text = (text: string): Text => ({ _tag: "Text", text })
 export const children = <Msg>(
   inputs: ReadonlyArray<Input<Msg, any>>
 ): Array<Node<Msg, any>> => {
+  if (inputs.length === 1 && Array.isArray(inputs[0]) && keyedLists.has(inputs[0])) {
+    return inputs[0] as Array<Node<Msg, any>>
+  }
   const out: Array<Node<Msg, any>> = []
   for (let i = 0; i < inputs.length; i++) {
     const input = inputs[i]
@@ -766,6 +769,8 @@ export const children = <Msg>(
   return out
 }
 
+// The arrays `h.keyed` made: nodes only, already normal, and owned by no caller.
+const keyedLists = new WeakSet<ReadonlyArray<unknown>>()
 const pushChild = <Msg>(
   out: Array<Node<Msg, any>>,
   input: Content<Msg, any> | string | false | null | undefined
@@ -2326,6 +2331,34 @@ export interface HelperBase<Msg, Props> {
     fn: (h: H, ...args: A) => C,
     ...args: A
   ): Node<Msg, Requirements<C>>
+  /**
+   * Renders a list as children: the node `render` makes of each item, in one
+   * array. Passed alone to `children`, the array is used as it is, without
+   * the copy `children` makes of an array you built, so a long list costs one
+   * array a render instead of two. Give each node a key, so a row that moves
+   * keeps its element.
+   *
+   * `render` returns one element, block or other node for each item, not a
+   * string or `false`. Passed to `children` with other content, the array is
+   * flattened as any other.
+   *
+   * **Example** (A table body of keyed rows)
+   *
+   * ```ts
+   * import type { Html } from "@effect/ui/html"
+   *
+   * type Row = { readonly id: number; readonly label: string }
+   *
+   * const rows = <M>(h: Html.H<M>, rows: ReadonlyArray<Row>) =>
+   *   h.tbody.children(
+   *     h.keyed(rows, (row) => h.tr.key(String(row.id)).children(row.label))
+   *   )
+   * ```
+   */
+  keyed<A, C extends Content<Msg, any>>(
+    items: ReadonlyArray<A>,
+    render: (item: A, index: number) => C
+  ): ReadonlyArray<Node<Msg, Requirements<C>>>
 }
 
 /**
@@ -2461,6 +2494,25 @@ class HelperImpl<Msg, Props> implements Helper<Msg, Props> {
     }
     lazies.used++
     return node
+  }
+  keyed<A>(
+    items: ReadonlyArray<A>,
+    render: (item: A, index: number) => Content<Msg, any>
+  ): ReadonlyArray<Node<Msg, any>> {
+    const out: Array<Node<Msg, any>> = new Array(items.length)
+    // Normal unless text is empty or beside text, which `children` merges as for any array.
+    let normal = true
+    let afterText = false
+    for (let index = 0; index < items.length; index++) {
+      const node = toNode(render(items[index], index))
+      out[index] = node
+      if (node._tag === "Text") {
+        if (node.text === "" || afterText) normal = false
+        afterText = true
+      } else afterText = false
+    }
+    if (normal) keyedLists.add(out)
+    return out
   }
   keepAlive(this: any, alive: any, content?: any): unknown {
     const s = Object.create(this)
