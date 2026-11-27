@@ -1715,6 +1715,28 @@ const patchListIn = (
     oldEnd--
     end--
   }
+  if (
+    oldEnd === end && end - start > 2 &&
+    swapped(olds, views, start, end)
+  ) {
+    // The keyed ends swapped and everything between kept its place: the general pass would map
+    // the same way and, its longest run being everything between, move the same two nodes.
+    for (let index = start; index <= end; index++) {
+      const source = index === start ? end : index === end ? start : index
+      out[index] = patch(inst, olds[source]!, views[index]!)
+    }
+    for (let index = end + 1; index < views.length; index++) {
+      out[index] = patch(inst, olds[index]!, views[index]!)
+    }
+    place(
+      host,
+      parent,
+      out[end]!,
+      end + 1 < views.length ? nodeOf(out[end + 1]!) : after
+    )
+    place(host, parent, out[start]!, nodeOf(out[start + 1]!))
+    return out
+  }
   const count = end - start + 1
   const sources = count > 0 && start <= oldEnd
     ? new Int32Array(count)
@@ -1799,6 +1821,27 @@ const patchListIn = (
     ref = nodeOf(out[index]!)
   }
   return out
+}
+
+// Whether `olds[start..end]` became `views[start..end]` by swapping the two keyed ends, with
+// everything between paired in place. Keys are unique among siblings, so the keyed lookup of the
+// general pass would pair them the same way.
+const swapped = (
+  olds: ReadonlyArray<Rec>,
+  views: ReadonlyArray<View.Node<any, any>>,
+  start: number,
+  end: number
+): boolean => {
+  const first = olds[start]!.v
+  const last = olds[end]!.v
+  if (
+    keyOf(first) === undefined || keyOf(last) === undefined ||
+    !pairs(first, views[end]!) || !pairs(last, views[start]!)
+  ) return false
+  for (let index = start + 1; index < end; index++) {
+    if (!pairs(olds[index]!.v, views[index]!)) return false
+  }
+  return true
 }
 
 const increasing = (sources: Int32Array): Array<number> => {

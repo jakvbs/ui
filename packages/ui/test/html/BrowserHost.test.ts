@@ -1018,6 +1018,134 @@ describe("BrowserHost", { concurrent: false }, () => {
         expect(ul.firstElementChild).toBe(a)
       }).pipe(Effect.scoped))
 
+    // Sets the rows and checks the order of both lists, that every kept row keeps its node, and
+    // returns the moves of the `ul`'s nodes that were already in it.
+    const reorder = Effect.fnUntraced(
+      function*(
+        root: { readonly send: (message: typeof ListMessage.Type) => void },
+        app: HTMLElement,
+        rows: ReadonlyArray<string>
+      ) {
+        const ul = app.querySelector("ul")!
+        const ol = app.querySelector("ol")!
+        const before = new Map(
+          Array.from(ul.children, (li) => [li.textContent!, li])
+        )
+        const beforeOl = new Map(
+          Array.from(ol.children, (li) => [li.textContent!, li])
+        )
+        const moved: Array<[string, string | null]> = []
+        ul.moveBefore = (node, ref) => {
+          moved.push([node.textContent!, ref?.textContent ?? null])
+          ul.insertBefore(node, ref)
+        }
+        root.send(ListMessage.Set({ rows }))
+        yield* tick
+        expect(Array.from(ul.children, (li) => li.textContent)).toEqual(rows)
+        expect(ol.textContent).toBe("first" + rows.join("") + "last")
+        for (const li of ul.children) {
+          const old = before.get(li.textContent!)
+          if (old !== undefined) expect(li).toBe(old)
+        }
+        for (const li of ol.children) {
+          const old = beforeOl.get(li.textContent!)
+          if (old !== undefined) expect(li).toBe(old)
+        }
+        return moved
+      }
+    )
+
+    it.effect("a swap of two keyed rows moves those two nodes and no others", () =>
+      Effect.gen(function*() {
+        const app = yield* container
+        const root = yield* BrowserHost.mountEffect(Lists, {}, app)
+        const rows = ["a", "b", "c", "d", "e", "f"]
+        yield* reorder(root, app, rows)
+        // Inside the list: the later row goes first, before the row after it.
+        expect(yield* reorder(root, app, ["a", "e", "c", "d", "b", "f"]))
+          .toEqual([["b", "f"], ["e", "c"]])
+        // Back again.
+        expect(yield* reorder(root, app, rows))
+          .toEqual([["e", "f"], ["b", "c"]])
+        // The first and the last row.
+        expect(yield* reorder(root, app, ["f", "b", "c", "d", "e", "a"]))
+          .toEqual([["a", null], ["f", "b"]])
+        // Adjacent rows: one move.
+        expect(yield* reorder(root, app, ["f", "c", "b", "d", "e", "a"]))
+          .toEqual([["c", "b"]])
+        // The ends of three rows: the middle one moves too.
+        expect(yield* reorder(root, app, ["f", "d", "b", "c", "e", "a"]))
+          .toEqual([["b", "c"], ["d", "b"]])
+        // Two swaps at once: every row outside the longest run kept in order moves.
+        const moved = yield* reorder(root, app, ["a", "e", "b", "c", "d", "f"])
+        expect(moved.length).toBe(4)
+      }).pipe(Effect.scoped))
+
+    it.effect("rows inserted or removed at the head, the middle and the tail move no kept node", () =>
+      Effect.gen(function*() {
+        const app = yield* container
+        const root = yield* BrowserHost.mountEffect(Lists, {}, app)
+        const steps = [
+          ["a", "b", "c", "d"],
+          ["x", "a", "b", "c", "d"],
+          ["x", "a", "b", "y", "z", "c", "d"],
+          ["x", "a", "b", "y", "z", "c", "d", "w"],
+          ["a", "b", "y", "z", "c", "d", "w"],
+          ["a", "b", "c", "d", "w"],
+          ["a", "b", "c", "d"],
+          ["b", "c"],
+          ["b"],
+          ["a", "b", "c"]
+        ]
+        for (const rows of steps) {
+          expect(yield* reorder(root, app, rows)).toEqual([])
+        }
+      }).pipe(Effect.scoped))
+
+    it.effect("any mix of moves, inserts and removes keeps the order and every kept row's node", () =>
+      Effect.gen(function*() {
+        const app = yield* container
+        const root = yield* BrowserHost.mountEffect(Lists, {}, app)
+        let seed = 7
+        const random = (max: number) => {
+          seed = (seed * 1103515245 + 12345) % 2147483648
+          return seed % max
+        }
+        let rows = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        let next = 0
+        for (let step = 0; step < 150; step++) {
+          const nextRows = [...rows]
+          switch (random(5)) {
+            case 0: {
+              const i = random(nextRows.length)
+              const j = random(nextRows.length)
+              ;[nextRows[i], nextRows[j]] = [nextRows[j]!, nextRows[i]!]
+              break
+            }
+            case 1:
+              nextRows.splice(random(nextRows.length + 1), 0, "n" + next++)
+              break
+            case 2:
+              if (nextRows.length > 0) {
+                nextRows.splice(random(nextRows.length), 1)
+              }
+              break
+            case 3:
+              nextRows.reverse()
+              break
+            case 4: {
+              const [moved] = nextRows.splice(random(nextRows.length), 1)
+              if (moved !== undefined) {
+                nextRows.splice(random(nextRows.length + 1), 0, moved)
+              }
+              break
+            }
+          }
+          rows = nextRows
+          yield* reorder(root, app, rows)
+        }
+      }).pipe(Effect.scoped))
+
     it.effect("a custom element's class is set as an attribute, whatever its className does", () =>
       Effect.gen(function*() {
         const seen: Array<string | null> = []
