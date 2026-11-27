@@ -1340,6 +1340,36 @@ describe("BrowserHost", { concurrent: false }, () => {
         }).pipe(Effect.scoped)
     )
 
+    it.effect("skips a subtree with no controlled properties from the first render after it's built", () =>
+      Effect.gen(function*() {
+        const RowDef = Html.component({
+          name: "Row",
+          model: Schema.Number,
+          message: LazyMessage
+        })
+        let reads = 0
+        // Counts every read of the row's props, the field restoring looks at.
+        const row = (h: Component.Helper<typeof RowDef>) => {
+          const li = View.build(h.li, [h.span("row"), h.em("plain")])
+          const props = li.props
+          return Object.defineProperty(li, "props", {
+            get: () => (reads++, props)
+          })
+        }
+        const Row = RowDef.make({
+          init: () => 0,
+          update: ($) => $.model + 1,
+          view: (h, ticks) => h.div(h.p(String(ticks)), h.lazy(row))
+        })
+        const app = yield* container
+        const root = yield* BrowserHost.mountEffect(Row, {}, app)
+        reads = 0
+        root.send(LazyMessage.Tick())
+        yield* tick
+        assert.strictEqual(app.querySelector("p")!.textContent, "1")
+        assert.strictEqual(reads, 0)
+      }).pipe(Effect.scoped))
+
     it("builds again what a render that threw built", () => {
       let fails = true
       const Failing = ItemsDef.make({
