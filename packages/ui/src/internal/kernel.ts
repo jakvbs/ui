@@ -1403,6 +1403,9 @@ export const create = (inst: Instance, view: View.Node<any, any>): Rec => {
       if (view.attrs !== View.noFields) setAttrs(host, node, view.attrs)
       const views = view.children
       let kids: Array<Rec> | undefined
+      // Whether `restore` would find nothing to restore here, as it sets `plain` after a scan:
+      // no controlled prop on this element or any element descendant.
+      let plain = true
       if (dev && views.length > 1) checkKeys(inst.path, views)
       if (views.length > 0) {
         kids = new Array(views.length)
@@ -1410,15 +1413,31 @@ export const create = (inst: Instance, view: View.Node<any, any>): Rec => {
         into = node
         try {
           for (let index = 0; index < views.length; index++) {
-            place(host, node, kids[index] = create(inst, views[index]!), null)
+            const kid = kids[index] = create(inst, views[index]!)
+            if (plain && kid.v._tag === "Element" && !kid.plain) plain = false
+            place(host, node, kid, null)
           }
         } finally {
           into = outer
         }
       }
-      if (view.props !== View.noFields) setProps(host, node, view.props)
+      const props = view.props
+      if (props !== View.noFields) {
+        setProps(host, node, props)
+        const controlled = host.controlled
+        if (controlled === undefined) plain = false
+        else if (plain) {
+          for (const name in props) {
+            if (controlled.has(name)) {
+              plain = false
+              break
+            }
+          }
+        }
+      }
       host.made?.(node, inst)
       const rec = new Rec(view, node, kids, inst)
+      rec.plain = plain
       if (
         view.handlers !== View.noFields || view.eventOptions !== View.noFields
       ) host.setEvents(node, rec, true)
