@@ -812,4 +812,37 @@ describe("Tooltip", () => {
       assert.isFalse(shows("underline"))
       assert.strictEqual(requests(), "2")
     }).pipe(Effect.provide(TestHost.layer())))
+
+  it.effect("accepts span and div trigger parts with hover and aria-describedby", () =>
+    Effect.gen(function*() {
+      for (const tag of ["span", "div"] as const) {
+        const s = yield* HtmlScene.make(
+          Tooltip,
+          { open: false, describesTrigger: true },
+          {
+            elements: Html,
+            view: (tooltip, h) =>
+              h.section(
+                tooltip.trigger(tag === "span" ? h.span : h.div).attr(
+                  "data-testid",
+                  "trigger"
+                ).children("Status"),
+                tooltip.positioner(h.div).children(
+                  tooltip.popup(h.div).children("Online")
+                )
+              )
+          }
+        )
+        const trigger = Locator.testId("trigger")
+        const popup = Locator.attr("role", "tooltip")
+        const popupId = s.get(popup).attrs?.id
+        assert.isString(popupId)
+        assert.strictEqual(s.get(trigger).attrs?.["aria-describedby"], popupId)
+        s.fire(trigger, "pointerenter")
+        const [opening] = s.current.pending
+        assert.isDefined(opening)
+        s.resolve(opening.command, completed("CompletedWaitBeforeOpening"))
+          .emitted({ _tag: "RequestedOpen" })
+      }
+    }))
 })

@@ -25,7 +25,7 @@
  *
  * | Part         | Element                                        |
  * | :----------- | :--------------------------------------------- |
- * | `trigger`    | `<button>` or `<a href>` the tooltip describes |
+ * | `trigger`    | `<button>`, `<a href>`, `<span>` or `<div>` the tooltip describes |
  * | `positioner` | `<div>`, a manual popover placed by the tooltip  |
  * | `popup`      | `<div>` inside the positioner                  |
  * | `arrow`      | `<div>` inside the popup                       |
@@ -854,7 +854,7 @@ export const Tooltip = Html.component({
     const instant = <B extends Attributed<B>>(builder: B): B =>
       placed(builder).attr("data-instant", instantBy ?? undefined)
     const trigger = p.part(
-      ["button", "a"],
+      ["button", "a", "span", "div"],
       (b) =>
         onHover(
           b.attrs({
