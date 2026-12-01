@@ -1206,4 +1206,48 @@ describe("BrowserRouter", { concurrent: false }, () => {
       // Closing the Scope restores the union's previous base.
       expect(AppRoute.base()).toBe("")
     }))
+
+  it.effect("leaves links and GET forms matching only a catch-all notFound route to the browser", () =>
+    Effect.gen(function*() {
+      const { app, root, router } = yield* start("/")
+      const intents = intentsOf(router)
+      const serverLink = document.createElement("a")
+      serverLink.setAttribute("href", "/api/auth/signin?callbackUrl=%2F")
+      serverLink.textContent = "Sign in"
+      app.appendChild(serverLink)
+      const serverForm = document.createElement("form")
+      serverForm.setAttribute("method", "get")
+      serverForm.setAttribute("action", "/api/export")
+      app.appendChild(serverForm)
+
+      // Catch-all links pass through without preventDefault or preload intent.
+      expect(clickReporting(serverLink)).toBe(false)
+      serverLink.dispatchEvent(new FocusEvent("focusin", { bubbles: true }))
+      yield* TestClock.adjust("100 millis")
+      yield* tick
+      expect(intents).toEqual([])
+      expect(window.location.pathname).toBe("/")
+      expect(root.model()?.route._tag).toBe("Home")
+
+      // Catch-all GET forms also pass through to the server.
+      const submitEvent = new Event("submit", {
+        bubbles: true,
+        cancelable: true
+      })
+      serverForm.dispatchEvent(submitEvent)
+      expect(submitEvent.defaultPrevented).toBe(false)
+
+      // A reporting block still intercepts and reports links leaving the SPA.
+      HtmlLocator.click(HtmlLocator.getByRole(app, "button", { name: "Guard" }))
+      yield* tick
+      expect(clickReporting(serverLink)).toBe(true)
+      yield* tick
+      expect(root.model()?.attempts).toEqual([
+        {
+          _tag: "Navigate",
+          href: `${window.location.origin}/api/auth/signin?callbackUrl=%2F`,
+          replace: false
+        }
+      ])
+    }).pipe(Effect.scoped))
 })
